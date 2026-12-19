@@ -23,74 +23,49 @@ It runs on your own computer, uses your own Roast World API token, and talks onl
 | `list_beans` | Green beans with origin, process and stock. |
 | `inspect_roast_payload` | Every raw field Roast World returned for a roast, for debugging. |
 
-## Setup
+## Get started
 
-You need [Node.js](https://nodejs.org) 20 or newer. There's nothing to build: `dist/roastworld-mcp.js` is a single self-contained file.
+You need [Node.js](https://nodejs.org) 20 or newer, the LTS download is fine.
 
-### 1. Get the code
+1. **Create a Roast World API token** at roast.world → Settings → API Tokens. If you don't see that, turn on feature preview in Settings first.
+2. **Run setup** in Terminal (Mac) or PowerShell (Windows):
+   ```
+   npx roastworld-mcp setup
+   ```
+   Paste your token when asked. It isn't shown on screen. Setup checks the token with Roast World, saves it where only your user account can read it (`~/.config/roastworld-mcp/.env`), and adds the server to Claude Desktop. It keeps your existing Claude settings and backs up the config file first.
+3. **Quit Claude Desktop completely and reopen it.** Then ask it to "list my last 5 roasts".
 
-Clone this repository, or use **Code → Download ZIP** on GitHub and unzip it somewhere permanent, such as your home folder.
+### Other apps
 
-### 2. Create a Roast World API token
-
-Go to roast.world → Settings → API Tokens. If you don't see that, turn on feature preview in Settings first.
-
-### 3. Save the token in a `.env` file in the project folder
-
-The server reads the token from there, so it never has to go into your AI app's settings. Each command below asks for the token without showing it on screen.
-
-**Mac (Terminal), from the project folder:**
+Setup prints the exact command for your machine at the end. For Claude Code:
 
 ```
-read -s "T?Roast World API token: " && printf 'ROAST_WORLD_API_KEY=%s\n' "$T" > .env && chmod 600 .env && unset T
+claude mcp add roastworld -- npx -y roastworld-mcp
 ```
 
-**Windows (PowerShell), from the project folder:**
+For Cursor, Codex and other MCP clients, add a local (stdio) server that runs `npx -y roastworld-mcp`. Run `npx roastworld-mcp setup` once first so the token is saved.
+
+### Running from a clone instead
 
 ```
-$t = Read-Host "Roast World API token" -AsSecureString; "ROAST_WORLD_API_KEY=$([Net.NetworkCredential]::new('', $t).Password)" | Set-Content -Encoding ascii .env; Remove-Variable t
+git clone https://github.com/stvnbrntt/roastworld-mcp.git
+cd roastworld-mcp
+node dist/roastworld-mcp.js setup
 ```
 
-### 4. Check it works
+From a clone, setup points Claude at `dist/roastworld-mcp.js` directly, with no npx needed. `node dist/selftest.mjs --live` runs the end-to-end tests against your account, using about 15 read-only requests.
 
-```
-node dist/selftest.mjs --live
-```
+### Setting it up by hand
 
-This starts the server and calls every tool against your account, using about 15 read-only requests. Every test should say `ok`.
-
-### 5. Connect your AI app
-
-**Claude Desktop.** In Claude, open Settings → Developer → Edit Config. That opens `claude_desktop_config.json`, which is at `~/Library/Application Support/Claude/` on a Mac and `%APPDATA%\Claude\` on Windows.
-
-The file usually already has Claude's own settings in it. Add `mcpServers` **inside** the outer `{ }` as one more entry, separated from the entry before it by a comma. Don't paste a second `{ ... }` block below it, because that breaks the file.
+If you'd rather not run setup, put `ROAST_WORLD_API_KEY=your-token` in `~/.config/roastworld-mcp/.env`. Then add this inside the outer `{ }` of Claude Desktop's config file, which Settings → Developer → Edit Config opens. Don't paste it as a second `{ }` block below the existing settings, because that breaks the file.
 
 ```json
-{
-  "...Claude's existing settings stay here...": "...",
-  "mcpServers": {
-    "roastworld": {
-      "command": "node",
-      "args": ["/full/path/to/roastworld-mcp/dist/roastworld-mcp.js"]
-    }
-  }
+"mcpServers": {
+  "roastworld": { "command": "npx", "args": ["-y", "roastworld-mcp"] }
 }
 ```
 
-- **Mac:** use the full path from `which node` for `command`, such as `/opt/homebrew/bin/node`. Desktop apps often can't find Node by name.
-- **Windows:** write the path with forward slashes, such as `"C:/Users/you/roastworld-mcp/dist/roastworld-mcp.js"`.
-
-Fully quit Claude and reopen it. Then ask "list my last 5 roasts".
-
-**Claude Code:**
-
-```
-claude mcp add roastworld -- node /full/path/to/roastworld-mcp/dist/roastworld-mcp.js
-```
-
-**Cursor, Codex and other MCP clients:** add a local (stdio) server whose command is `node /full/path/to/roastworld-mcp/dist/roastworld-mcp.js`.
-
-If your client can't use the `.env` file, you can pass the token as the environment variable `ROAST_WORLD_API_KEY` in the client's server settings instead. Be aware that this stores it in the client's config file.
+On a Mac, use the full path from `which npx` for `command`, because desktop apps often can't find it by name. On Windows, use `"command": "cmd"` with `"args": ["/c", "npx", "-y", "roastworld-mcp"]`.
 
 ## How the numbers are worked out
 
@@ -108,7 +83,7 @@ If a number looks wrong for your roaster or RoasTime version, ask your agent to 
 
 ## Privacy, caching and limits
 
-- Your token stays in `.env` on your computer and is sent only to `api.roast.world`.
+- Your token stays in `~/.config/roastworld-mcp/.env` (or `.env` in a cloned folder) on your computer, and is sent only to `api.roast.world`.
 - Roast details are cached in `~/.cache/roastworld-mcp/roasts/` and refetched only when a roast's `updatedAt` changes. The roast and bean lists are cached for 10 minutes; pass `refresh: true` to bypass that.
 - Roast World enforces daily request limits per token and per user, but doesn't publish the numbers. `compare_roasts` fetches one roast at a time to stay well under them.
 
@@ -121,7 +96,7 @@ npm install
 npm test            # analysis tests + end-to-end MCP tests against a mock Roast World API
 npm run typecheck
 npm run build       # rebuilds dist/roastworld-mcp.js and dist/selftest.mjs
-npm run selftest    # end-to-end tests against the live API (needs .env)
+npm run selftest    # end-to-end tests against the live API (needs a saved token)
 npm run probe       # saves your raw API responses to probe/ (git-ignored) for inspection
 npm run fixtures    # regenerates the synthetic test roasts in test/fixtures/
 ```

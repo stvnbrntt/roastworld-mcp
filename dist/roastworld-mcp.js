@@ -114,13 +114,13 @@ var require_code = __commonJS({
       return new _Code(expr);
     }
     exports.str = str;
-    function addCodeArg(code, arg) {
-      if (arg instanceof _Code)
-        code.push(...arg._items);
-      else if (arg instanceof Name)
-        code.push(arg);
+    function addCodeArg(code, arg2) {
+      if (arg2 instanceof _Code)
+        code.push(...arg2._items);
+      else if (arg2 instanceof Name)
+        code.push(arg2);
       else
-        code.push(interpolate(arg));
+        code.push(interpolate(arg2));
     }
     exports.addCodeArg = addCodeArg;
     function optimize(expr) {
@@ -9834,13 +9834,13 @@ var Doc = class {
       this.indent -= 1;
     }
   }
-  write(arg) {
-    if (typeof arg === "function") {
-      arg(this, { execution: "sync" });
-      arg(this, { execution: "async" });
+  write(arg2) {
+    if (typeof arg2 === "function") {
+      arg2(this, { execution: "sync" });
+      arg2(this, { execution: "async" });
       return;
     }
-    const content = arg;
+    const content = arg2;
     const lines = content.split("\n").filter((x) => x);
     const minIndent = Math.min(...lines.map((x) => x.length - x.trimStart().length));
     const dedented = lines.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
@@ -24570,11 +24570,11 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   array() {
     return array(this);
   },
-  or(arg) {
-    return union([this, arg]);
+  or(arg2) {
+    return union([this, arg2]);
   },
-  and(arg) {
-    return intersection(this, arg);
+  and(arg2) {
+    return intersection(this, arg2);
   },
   transform(tx) {
     return pipe(this, transform(tx));
@@ -28781,6 +28781,7 @@ var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // src/env.ts
 import { existsSync, readFileSync } from "node:fs";
+import { homedir as homedir2 } from "node:os";
 import { dirname, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 function loadEnv() {
@@ -28788,6 +28789,9 @@ function loadEnv() {
   const candidates = [
     process.env.ROAST_WORLD_ENV_FILE,
     join2(here, "..", ".env"),
+    // a cloned checkout
+    join2(homedir2(), ".config", "roastworld-mcp", ".env"),
+    // written by `roastworld-mcp setup`
     join2(process.cwd(), ".env")
   ].filter(Boolean);
   for (const file2 of candidates) {
@@ -32264,9 +32268,9 @@ var ZodEffects = class extends ZodType2 {
     const { status, ctx } = this._processInputParams(input2);
     const effect = this._def.effect || null;
     const checkCtx = {
-      addIssue: (arg) => {
-        addIssueToContext(ctx, arg);
-        if (arg.fatal) {
+      addIssue: (arg2) => {
+        addIssueToContext(ctx, arg2);
+        if (arg2.fatal) {
           status.abort();
         } else {
           status.dirty();
@@ -37434,11 +37438,177 @@ ${table}` : ""));
   return server;
 }
 
+// src/setup.ts
+import { existsSync as existsSync2, mkdirSync, readFileSync as readFileSync2, writeFileSync, chmodSync, copyFileSync } from "node:fs";
+import { homedir as homedir3, platform } from "node:os";
+import { dirname as dirname2, join as join3 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+var userEnvFile = () => process.env.ROAST_WORLD_ENV_FILE ?? join3(homedir3(), ".config", "roastworld-mcp", ".env");
+function claudeConfigPath() {
+  if (process.env.ROAST_WORLD_CLAUDE_CONFIG) return process.env.ROAST_WORLD_CLAUDE_CONFIG;
+  if (platform() === "darwin") return join3(homedir3(), "Library", "Application Support", "Claude", "claude_desktop_config.json");
+  if (platform() === "win32") return join3(process.env.APPDATA ?? join3(homedir3(), "AppData", "Roaming"), "Claude", "claude_desktop_config.json");
+  return join3(homedir3(), ".config", "Claude", "claude_desktop_config.json");
+}
+function launchEntry(scriptPath = fileURLToPath2(import.meta.url)) {
+  const viaNpx = /[\\/]_npx[\\/]/.test(scriptPath);
+  const nodeDir = dirname2(process.execPath);
+  if (!viaNpx) return { command: process.execPath, args: [scriptPath] };
+  if (platform() === "win32") return { command: "cmd", args: ["/c", "npx", "-y", "roastworld-mcp"] };
+  return { command: join3(nodeDir, "npx"), args: ["-y", "roastworld-mcp"], env: { PATH: `${nodeDir}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` } };
+}
+async function readHidden(prompt) {
+  const stdin = process.stdin;
+  if (!stdin.isTTY) {
+    let data = "";
+    for await (const chunk of stdin) {
+      data += chunk;
+      if (data.includes("\n")) break;
+    }
+    return data.split(/\r?\n/)[0].trim();
+  }
+  process.stdout.write(prompt);
+  stdin.setRawMode(true);
+  stdin.resume();
+  stdin.setEncoding("utf8");
+  return new Promise((resolve) => {
+    let value = "";
+    const onData = (s) => {
+      for (const ch of s) {
+        if (ch === "\r" || ch === "\n") {
+          stdin.setRawMode(false);
+          stdin.pause();
+          stdin.off("data", onData);
+          process.stdout.write("\n");
+          return resolve(value.trim());
+        }
+        if (ch === "") {
+          process.stdout.write("\n");
+          process.exit(130);
+        }
+        if (ch === "\x7F" || ch === "\b") {
+          if (value.length) {
+            value = value.slice(0, -1);
+            process.stdout.write("\b \b");
+          }
+        } else if (ch >= " ") {
+          value += ch;
+          process.stdout.write("*");
+        }
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
+async function checkToken(key2, baseUrl) {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v3/public/roasts?page=1&size=1`, {
+      headers: { "x-api-key": key2, accept: "application/json" },
+      signal: AbortSignal.timeout(2e4)
+    });
+    if (res.ok) return { ok: true, roasts: (await res.json()).total ?? 0 };
+    const msg = await res.text().then((t) => {
+      try {
+        return JSON.parse(t).message;
+      } catch {
+        return t.slice(0, 120);
+      }
+    });
+    return { ok: false, reason: `${res.status}${msg ? ` ${msg}` : ""}` };
+  } catch (e) {
+    return { ok: false, reason: e.message };
+  }
+}
+function mergeClaudeConfig(path, entry) {
+  if (!existsSync2(path) && !existsSync2(dirname2(path))) return { status: "no-claude" };
+  let cfg = {};
+  let backup;
+  if (existsSync2(path)) {
+    const raw = readFileSync2(path, "utf8");
+    if (raw.trim()) {
+      try {
+        cfg = JSON.parse(raw);
+      } catch (e) {
+        return { status: "invalid", error: e.message };
+      }
+      if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { status: "invalid", error: "top level is not an object" };
+      backup = `${path}.roastworld-backup`;
+      copyFileSync(path, backup);
+    }
+  }
+  const servers = cfg.mcpServers && typeof cfg.mcpServers === "object" ? cfg.mcpServers : {};
+  const status = servers.roastworld ? "updated" : "added";
+  cfg.mcpServers = { ...servers, roastworld: entry };
+  mkdirSync(dirname2(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
+  return { status, backup };
+}
+async function runSetup() {
+  const baseUrl = process.env.ROAST_WORLD_BASE_URL ?? "https://api.roast.world";
+  console.log("roastworld-mcp setup\n");
+  console.log("Create a token at roast.world \u2192 Settings \u2192 API Tokens (turn on feature preview in Settings if you don't see it).\n");
+  let key2 = process.env.ROAST_WORLD_API_KEY ?? "";
+  if (key2) console.log("Using the token from ROAST_WORLD_API_KEY.");
+  for (let attempt = 0; ; attempt++) {
+    if (!key2) key2 = await readHidden("Paste your Roast World API token (it won't be shown): ");
+    if (!key2) {
+      console.error("No token entered.");
+      return 1;
+    }
+    process.stdout.write("Checking it with Roast World\u2026 ");
+    const check2 = await checkToken(key2, baseUrl);
+    if (check2.ok) {
+      console.log(`ok, found ${check2.roasts} roast${check2.roasts === 1 ? "" : "s"}.`);
+      break;
+    }
+    console.log(`failed (${check2.reason}).`);
+    if (attempt >= 2 || !process.stdin.isTTY) return 1;
+    key2 = "";
+  }
+  const envFile = userEnvFile();
+  mkdirSync(dirname2(envFile), { recursive: true });
+  writeFileSync(envFile, `ROAST_WORLD_API_KEY=${key2}
+`, { mode: 384 });
+  try {
+    chmodSync(envFile, 384);
+  } catch {
+  }
+  console.log(`Saved the token to ${envFile} (readable only by you).`);
+  const entry = launchEntry();
+  const cfgPath = claudeConfigPath();
+  const result = mergeClaudeConfig(cfgPath, entry);
+  console.log("");
+  if (result.status === "added" || result.status === "updated") {
+    console.log(`${result.status === "added" ? "Added" : "Updated"} roastworld in Claude Desktop (${cfgPath}).`);
+    if (result.backup) console.log(`Your previous config is saved as ${result.backup}.`);
+    console.log('\nDone. Fully quit Claude Desktop and reopen it, then ask: "list my last 5 roasts".');
+  } else if (result.status === "invalid") {
+    console.log(`Claude Desktop's config file isn't valid JSON (${result.error}), so I left it alone: ${cfgPath}`);
+    console.log('Fix or empty that file and run setup again, or add this under "mcpServers" yourself:');
+    console.log(JSON.stringify({ roastworld: entry }, null, 2));
+  } else {
+    console.log("Claude Desktop doesn't seem to be installed, so I didn't change any app settings.");
+  }
+  const cmd = [entry.command, ...entry.args].map((a) => /\s/.test(a) ? `"${a}"` : a).join(" ");
+  console.log(`
+Other apps: add a local (stdio) MCP server that runs:
+  ${cmd}`);
+  console.log(`For Claude Code:
+  claude mcp add roastworld -- ${cmd}`);
+  return 0;
+}
+
 // src/index.ts
+var arg = process.argv[2];
+if (arg === "setup") process.exit(await runSetup());
+if (arg === "--help" || arg === "-h") {
+  console.log("roastworld-mcp        run the MCP server (stdio)\nroastworld-mcp setup  save your Roast World token and add the server to Claude Desktop");
+  process.exit(0);
+}
 loadEnv();
 var key = process.env.ROAST_WORLD_API_KEY ?? "";
 if (!key) {
-  console.error("roastworld-mcp: ROAST_WORLD_API_KEY is not set (env var or .env file in the project folder).");
+  console.error("roastworld-mcp: no Roast World API token found. Run `npx roastworld-mcp setup` first.");
   process.exit(1);
 }
 var client = new RoastWorldClient({
