@@ -1,0 +1,8 @@
+node_modules/
+.env
+probe/
+dist/*
+!dist/roastworld-mcp.js
+!dist/selftest.mjs
+.DS_Store
+*.tgz

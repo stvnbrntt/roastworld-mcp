@@ -1,0 +1,58 @@
+{
+  "name": "roastworld-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that gives AI agents read-only access to your Aillio Bullet roast history on Roast World, with roast analysis (phases, DTR, RoR crash and flick detection).",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "aillio",
+    "aillio-bullet",
+    "bullet",
+    "roastime",
+    "roast-time",
+    "roast-world",
+    "roastworld",
+    "coffee",
+    "coffee-roasting",
+    "home-roasting",
+    "roast-profile",
+    "roast-analysis",
+    "claude",
+    "ai-agent"
+  ],
+  "author": "Steven Barnett",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/roastworld-mcp.js",
+  "bin": {
+    "roastworld-mcp": "dist/roastworld-mcp.js"
+  },
+  "files": [
+    "dist/roastworld-mcp.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/roastworld-mcp.js --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\" && esbuild test/e2e.test.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/selftest.mjs --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "test": "tsx --test test/*.test.ts",
+    "selftest": "node dist/selftest.mjs --live",
+    "probe": "node scripts/probe.mjs",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
